@@ -1,0 +1,786 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>H200 硬件栈与供应链责任边界</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      --bg: #050706;
+      --ink: #f5fff0;
+      --muted: #bdcdb7;
+      --dim: #819078;
+      --line: rgba(195, 225, 177, .22);
+      --panel: rgba(255,255,255,.055);
+      --panel-strong: rgba(255,255,255,.09);
+      --green: #76b900;
+      --lime: #c9ff45;
+      --cyan: #58dfff;
+      --gold: #f2c45b;
+      --orange: #ff9f45;
+      --violet: #a98cff;
+      --red: #ff6f61;
+      --shadow: 0 26px 90px rgba(0,0,0,.54);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      min-width: 1280px;
+      background:
+        radial-gradient(circle at 16% 2%, rgba(118,185,0,.24), transparent 34rem),
+        radial-gradient(circle at 86% 18%, rgba(88,223,255,.13), transparent 32rem),
+        linear-gradient(180deg, #020303, var(--bg) 34%, #070907);
+      color: var(--ink);
+      font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      line-height: 1.5;
+      overflow-x: auto;
+      letter-spacing: 0;
+    }
+
+    a { color: var(--lime); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .slide {
+      min-height: 100vh;
+      padding: 34px clamp(42px, 5vw, 88px) 48px;
+      display: grid;
+      grid-template-rows: auto 1fr;
+      gap: 28px;
+      position: relative;
+      overflow: hidden;
+      border-bottom: 1px solid rgba(195,225,177,.13);
+      isolation: isolate;
+    }
+
+    .slide::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -2;
+      background:
+        linear-gradient(rgba(118,185,0,.052) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(118,185,0,.044) 1px, transparent 1px);
+      background-size: 72px 72px;
+      mask-image: radial-gradient(circle at 50% 38%, black 0 34rem, transparent 78%);
+    }
+
+    .slide::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background: linear-gradient(180deg, rgba(0,0,0,.08), rgba(0,0,0,.32));
+      pointer-events: none;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      min-height: 38px;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 820;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+      color: var(--ink);
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 24px var(--green);
+    }
+
+    .nav {
+      display: flex;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+
+    .nav a { color: var(--muted); }
+
+    .grid {
+      width: min(1760px, 100%);
+      margin: 0 auto;
+      align-self: center;
+      display: grid;
+      gap: clamp(28px, 3.8vw, 64px);
+      align-items: center;
+    }
+
+    .two { grid-template-columns: minmax(450px, .76fr) minmax(680px, 1.24fr); }
+    .two-balanced { grid-template-columns: minmax(580px, 1fr) minmax(580px, 1fr); }
+    .wide { grid-template-columns: 1fr; }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--lime);
+      font-size: 12px;
+      font-weight: 900;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+      margin-bottom: 18px;
+    }
+
+    .eyebrow::before {
+      content: "";
+      width: 34px;
+      height: 1px;
+      background: var(--lime);
+      box-shadow: 0 0 16px var(--green);
+    }
+
+    h1, h2, h3, p { margin: 0; }
+
+    h1 {
+      max-width: 980px;
+      font-size: clamp(58px, 6.2vw, 112px);
+      line-height: .92;
+      font-weight: 890;
+      letter-spacing: -0.01em;
+    }
+
+    h2 {
+      max-width: 1180px;
+      font-size: clamp(42px, 4.6vw, 82px);
+      line-height: .98;
+      font-weight: 860;
+      letter-spacing: -0.005em;
+    }
+
+    h3 {
+      font-size: 28px;
+      line-height: 1.12;
+    }
+
+    .deck {
+      margin-top: 22px;
+      max-width: 960px;
+      color: var(--muted);
+      font-size: clamp(18px, 1.55vw, 25px);
+      line-height: 1.58;
+    }
+
+    .small {
+      color: var(--dim);
+      font-size: 13px;
+      line-height: 1.58;
+    }
+
+    .figure {
+      border: 1px solid var(--line);
+      background:
+        linear-gradient(135deg, rgba(255,255,255,.08), rgba(255,255,255,.025)),
+        rgba(7,14,10,.84);
+      border-radius: 28px;
+      padding: 18px;
+      box-shadow: var(--shadow);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .figure::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(circle at 18% 12%, rgba(118,185,0,.18), transparent 24rem),
+        radial-gradient(circle at 86% 80%, rgba(88,223,255,.11), transparent 24rem);
+      pointer-events: none;
+    }
+
+    .figure img {
+      position: relative;
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 20px;
+      object-fit: contain;
+      background: #050706;
+    }
+
+    .hero-figure img { max-height: 74vh; }
+    .full-figure img { max-height: 78vh; }
+
+    .fact-row {
+      margin-top: 36px;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      max-width: 980px;
+    }
+
+    .fact {
+      border-top: 1px solid var(--line);
+      padding-top: 13px;
+    }
+
+    .fact strong {
+      display: block;
+      font-size: 27px;
+      line-height: 1;
+      margin-bottom: 6px;
+    }
+
+    .fact span {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .callout {
+      margin-top: 26px;
+      border-left: 4px solid var(--lime);
+      border-radius: 0 18px 18px 0;
+      background: rgba(118,185,0,.085);
+      padding: 18px 20px;
+      color: var(--muted);
+      font-size: 16px;
+      line-height: 1.65;
+      max-width: 980px;
+    }
+
+    .callout strong { color: var(--ink); }
+
+    .matrix {
+      width: 100%;
+      border-collapse: collapse;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      background: rgba(255,255,255,.047);
+      box-shadow: var(--shadow);
+    }
+
+    .matrix th, .matrix td {
+      padding: 18px 19px;
+      text-align: left;
+      vertical-align: top;
+      border-right: 1px solid rgba(195,225,177,.12);
+      border-bottom: 1px solid rgba(195,225,177,.13);
+    }
+
+    .matrix th {
+      color: var(--muted);
+      background: rgba(255,255,255,.06);
+      font-size: 12px;
+      font-weight: 900;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+    }
+
+    .matrix td {
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.52;
+    }
+
+    .matrix tr:last-child td { border-bottom: 0; }
+    .matrix th:last-child, .matrix td:last-child { border-right: 0; }
+    .matrix strong {
+      display: block;
+      color: var(--ink);
+      font-size: 18px;
+      line-height: 1.18;
+      margin-bottom: 5px;
+    }
+
+    .tag {
+      display: inline-flex;
+      margin-top: 9px;
+      border: 1px solid rgba(195,225,177,.2);
+      background: rgba(0,0,0,.28);
+      border-radius: 999px;
+      padding: 4px 9px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 820;
+    }
+
+    .notes {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin-top: 24px;
+    }
+
+    .note {
+      border: 1px solid rgba(195,225,177,.16);
+      border-radius: 20px;
+      background: rgba(255,255,255,.045);
+      padding: 18px;
+      min-height: 132px;
+    }
+
+    .note strong {
+      display: block;
+      color: var(--ink);
+      font-size: 18px;
+      margin-bottom: 8px;
+    }
+
+    .note p {
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.52;
+    }
+
+    .thesis-lines {
+      display: grid;
+      gap: 0;
+      margin-top: 24px;
+      max-width: 1060px;
+      border-top: 1px solid rgba(195,225,177,.16);
+    }
+
+    .thesis-line {
+      display: grid;
+      grid-template-columns: 132px 1fr;
+      gap: 18px;
+      padding: 15px 0;
+      border-bottom: 1px solid rgba(195,225,177,.13);
+    }
+
+    .thesis-line b {
+      color: var(--lime);
+      font-size: 13px;
+      letter-spacing: .09em;
+      text-transform: uppercase;
+    }
+
+    .thesis-line span {
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.56;
+    }
+
+    .source-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 22px;
+    }
+
+    .source {
+      border: 1px solid rgba(195,225,177,.15);
+      background: rgba(0,0,0,.24);
+      border-radius: 18px;
+      padding: 14px 15px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .source strong {
+      display: block;
+      color: var(--ink);
+      font-size: 14px;
+      margin-bottom: 4px;
+    }
+
+    .supplier-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      align-items: stretch;
+    }
+
+    .supplier-card {
+      border: 1px solid rgba(195,225,177,.17);
+      border-radius: 22px;
+      background: rgba(255,255,255,.048);
+      padding: 18px;
+      min-height: 245px;
+      box-shadow: 0 18px 54px rgba(0,0,0,.28);
+    }
+
+    .supplier-card h3 {
+      font-size: 23px;
+      line-height: 1.12;
+      margin-bottom: 10px;
+    }
+
+    .supplier-card p {
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.48;
+      margin-bottom: 12px;
+    }
+
+    .company-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .company {
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid rgba(195,225,177,.19);
+      border-radius: 999px;
+      background: rgba(0,0,0,.28);
+      color: var(--ink);
+      padding: 5px 9px;
+      font-size: 12px;
+      font-weight: 820;
+      white-space: nowrap;
+    }
+
+    .confidence {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      margin-top: 6px;
+      color: var(--dim);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: .09em;
+      text-transform: uppercase;
+    }
+
+    .confidence::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--lime);
+      box-shadow: 0 0 14px rgba(118,185,0,.7);
+    }
+
+    .confidence.medium::before { background: var(--gold); }
+    .confidence.low::before { background: var(--red); }
+
+    .legend-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 20px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .legend-bar span {
+      border: 1px solid rgba(195,225,177,.16);
+      border-radius: 999px;
+      background: rgba(0,0,0,.24);
+      padding: 7px 11px;
+    }
+
+    @media (max-width: 1360px) {
+      body { min-width: 1180px; }
+      .slide { padding-left: 34px; padding-right: 34px; }
+      .two { grid-template-columns: 430px 1fr; }
+      h1 { font-size: 72px; }
+      h2 { font-size: 52px; }
+      .deck { font-size: 18px; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <section class="slide" id="thesis">
+    <div class="topbar">
+      <div class="brand"><span class="dot"></span>AI Infrastructure Hardware Note</div>
+      <div class="nav">
+        <a href="#hierarchy">Hierarchy</a>
+        <a href="#package">Package</a>
+        <a href="#boards">SXM / HGX</a>
+        <a href="#process">Process</a>
+        <a href="#leaders">Leaders</a>
+        <a href="#investment">Investment</a>
+      </div>
+    </div>
+    <div class="grid two">
+      <div>
+        <div class="eyebrow">Corrected Core Thesis</div>
+        <h1>H200 硬件栈拆解</h1>
+        <p class="deck">H200 不是一块板，而是从 GPU die、HBM stack、CoWoS 封装、SXM 模块、HGX 基板到 DGX/OEM 服务器的多层供应链。行研分析必须先把层级和责任边界拆开，再谈谁有议价权、谁是瓶颈。</p>
+        <div class="fact-row">
+          <div class="fact"><strong>141GB</strong><span>H200 GPU memory, HBM3e</span></div>
+          <div class="fact"><strong>4.8TB/s</strong><span>single-GPU memory bandwidth</span></div>
+          <div class="fact"><strong>8x</strong><span>DGX/HGX H200 commonly uses 8 SXM GPUs</span></div>
+          <div class="fact"><strong>4x</strong><span>DGX H200 includes 4 NVSwitch chips</span></div>
+        </div>
+        <div class="callout"><strong>核心纠偏：</strong>GPU die、HBM stack、H200 package、SXM module、HGX baseboard、DGX/OEM server 是六个不同层级，不能画在一张“主板”里混讲。</div>
+      </div>
+      <div class="figure hero-figure">
+        <img src="h200_assets/h200_hierarchy.png" alt="H200 package, SXM module, HGX baseboard, and DGX/OEM server system hierarchy">
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" id="hierarchy">
+    <div class="topbar">
+      <div class="brand"><span class="dot"></span>Layer Definition</div>
+      <div>PUBLIC FACTS + INDUSTRY-LEVEL INFERENCE</div>
+    </div>
+    <div class="grid two-balanced">
+      <div>
+        <div class="eyebrow">Layer Map</div>
+        <h2>先把物理对象定义清楚。</h2>
+        <p class="deck">上一版图的问题是 binding 关系不对：封装芯片、模块和系统板没有明确从属关系。现在页面以“对象层级”和“责任边界”作为主轴，图片只承担结构直观化。</p>
+        <div class="notes">
+          <div class="note"><strong>Package</strong><p>GPU die 与 HBM stack 被放到 interposer/substrate 上，是芯片封装件。</p></div>
+          <div class="note"><strong>SXM</strong><p>承载 package 的高功耗模块 PCB，包含供电、传感、连接器和散热约束。</p></div>
+          <div class="note"><strong>HGX/DGX</strong><p>HGX 是多 GPU 基板/平台；DGX 是 NVIDIA 品牌整机，OEM server 是伙伴整机。</p></div>
+        </div>
+      </div>
+      <table class="matrix">
+        <thead>
+          <tr><th>层级</th><th>物理对象</th><th>核心功能</th><th>不能混淆的点</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>GPU die</strong><span class="tag">前道芯片</span></td><td>NVIDIA 设计的 Hopper GPU 计算芯片</td><td>负责计算、Tensor Core、NVLink 等逻辑。</td><td>不是 H200 package，也不是 SXM 模块。</td></tr>
+          <tr><td><strong>HBM3e stack</strong><span class="tag">内存堆叠</span></td><td>多层 DRAM die + base/logic die，经 TSV 垂直互联形成 stack/cube</td><td>提供极高带宽与大容量近封装内存。</td><td>HBM 堆叠主要由内存厂完成，不是 TSMC 从散 DRAM die 开始堆。</td></tr>
+          <tr><td><strong>H200 package</strong><span class="tag">2.5D 封装</span></td><td>GPU die + 多颗 HBM3e stack + silicon interposer + package substrate</td><td>把 GPU 与 HBM 横向高密度连接。</td><td>不是一块服务器板。</td></tr>
+          <tr><td><strong>H200 SXM</strong><span class="tag">模块</span></td><td>承载 H200 package 的高功耗 PCB 模块</td><td>电源转换、去耦、传感、管理 EEPROM、高速连接器。</td><td>SXM 是模块与接口形态，不是 CoWoS。</td></tr>
+          <tr><td><strong>HGX / DGX</strong><span class="tag">平台/整机</span></td><td>HGX 承载多个 SXM 与 NVSwitch；DGX 是整机系统</td><td>形成多 GPU scale-up 节点，并接入 CPU、NIC、存储、散热和软件。</td><td>HGX 不等于 DGX，DGX 也不等于 OEM 服务器。</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="slide" id="package">
+    <div class="topbar">
+      <div class="brand"><span class="dot"></span>Package Anatomy</div>
+      <div>GPU DIE / HBM STACK / INTERPOSER / SUBSTRATE</div>
+    </div>
+    <div class="grid two">
+      <div>
+        <div class="eyebrow">2.5D Package</div>
+        <h2>绿色是 GPU die，蓝色是 HBM3e stacks。</h2>
+        <p class="deck">H200 封装的核心是 2.5D 集成：GPU die 与多颗 HBM stack 坐在同一片 silicon interposer 上，通过极短、极密的互连实现 TB/s 级带宽。这个层级讨论的是先进封装，不是 SXM 板卡。</p>
+        <div class="callout"><strong>关键纠偏：</strong>CoWoS 的价值不是“替内存厂做 HBM 垂直堆叠”，而是把已经形成并测试过的 HBM stack 与 GPU die 做 2.5D 横向集成。</div>
+      </div>
+      <div class="figure full-figure">
+        <img src="h200_assets/h200_package.png" alt="H200 package anatomy with GPU die, six HBM3e stacks, silicon interposer, package substrate and micro bumps">
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" id="boards">
+    <div class="topbar">
+      <div class="brand"><span class="dot"></span>SXM / HGX Board Binding</div>
+      <div>SXM MODULE IS A SUBASSEMBLY, HGX HOSTS MULTIPLE SXM MODULES</div>
+    </div>
+    <div class="grid wide">
+      <div>
+        <div class="eyebrow">Board-Level Relationship</div>
+        <h2>SXM 是单 GPU 模块；HGX 是多 GPU 基板。</h2>
+        <p class="deck">SXM 模块把 H200 package、供电、去耦、传感、连接器和热机械结构组织成一个可部署子组件；HGX baseboard 再承载多个 SXM，并通过 NVSwitch/NVLink 形成 GPU-to-GPU fabric。DGX/OEM 服务器在此基础上加 CPU、NIC、存储、电源、散热、BMC 和软件镜像。</p>
+      </div>
+      <div class="figure full-figure">
+        <img src="h200_assets/h200_sxm_hgx.png" alt="H200 SXM module and HGX H200 baseboard relationship with eight SXM GPUs and NVSwitch fabric">
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" id="responsibility">
+    <div class="topbar">
+      <div class="brand"><span class="dot"></span>Responsibility Matrix</div>
+      <div>WHO DESIGNS / WHO MAKES / WHERE UNCERTAINTY REMAINS</div>
+    </div>
+    <div class="grid wide">
+      <div>
+        <div class="eyebrow">Ownership Boundary</div>
+        <h2>谁设计，谁制造：不能用一句“英伟达做的”概括全链条。</h2>
+      </div>
+      <table class="matrix">
+        <thead>
+          <tr><th>对象</th><th>设计/规格主导</th><th>制造/封装/组装</th><th>行研判断</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>GPU die</strong>Hopper compute silicon</td><td>NVIDIA 定义架构、逻辑、产品 SKU、验证与系统约束。</td><td>TSMC 先进制程晶圆制造，具体节点按公开资料理解为 4nm 级。</td><td>NVIDIA 架构权和 TSMC 前道能力共同决定性能/功耗。</td></tr>
+          <tr><td><strong>HBM3e stack</strong>3D memory cube / KGSD</td><td>内存厂定义 DRAM die、TSV、堆叠、热材料和测试。</td><td>SK hynix / Micron / Samsung 等完成 HBM stack，再供给封装链。</td><td>HBM 良率、容量和客户认证是独立瓶颈。</td></tr>
+          <tr><td><strong>CoWoS package</strong>GPU + HBM integration</td><td>NVIDIA 定义封装需求；TSMC 定义 CoWoS 制造能力和设计规则。</td><td>TSMC advanced packaging 将 GPU die、HBM stack、interposer、substrate 集成并测试。</td><td>CoWoS 是 AI 加速器供给弹性的关键 chokepoint。</td></tr>
+          <tr><td><strong>H200 SXM module</strong>single-GPU module</td><td>NVIDIA 定义 SXM 电气、机械、热、管理规格与参考设计。</td><td>模块 PCB、贴装、测试由 NVIDIA 供应链板厂/EMS/模组厂实现；细节通常不逐项公开。</td><td>SXM 壁垒在供电、热、可靠性、高速接口和一致性。</td></tr>
+          <tr><td><strong>HGX baseboard</strong>multi-GPU platform</td><td>NVIDIA 定义 HGX 4/8-GPU 平台、NVSwitch/NVLink 拓扑与认证要求。</td><td>OEM/ODM/板级供应链基于 NVIDIA 平台生产认证系统。</td><td>OEM 能做服务器，但 GPU scale-up 互联和认证由 NVIDIA 平台锁定。</td></tr>
+          <tr><td><strong>DGX / OEM server</strong>full system</td><td>DGX 由 NVIDIA 产品化；OEM server 由 Dell、SMCI、HPE 等围绕 HGX/MGX 平台产品化。</td><td>整机装配、散热、电源、NIC、存储、BMC、软件和售后由品牌方与供应链完成。</td><td>DGX 是 NVIDIA 高毛利全栈系统；OEM 是量产交付和渠道放大器。</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="slide" id="process">
+    <div class="topbar">
+      <div class="brand"><span class="dot"></span>Manufacturing & Logistics Flow</div>
+      <div>HBM STACKS ENTER COWOS, BUT NOT AS LOOSE COMMODITY CHIPS</div>
+    </div>
+    <div class="grid wide">
+      <div>
+        <div class="eyebrow">Process Boundary</div>
+        <h2>HBM 会进 CoWoS 封装链，但不是普通裸片随便运输。</h2>
+        <p class="deck">内存厂把 HBM 做成已堆叠、已测试、可供系统级封装使用的 known-good stacked die / memory cube，再以受控 ESD、湿度、颗粒、机械冲击和追溯规范交付。TSMC CoWoS 接收的是可集成的 HBM stack，与 GPU die 一起进入 2.5D 封装。</p>
+      </div>
+      <div class="figure full-figure">
+        <img src="h200_assets/h200_manufacturing_flow.png" alt="H200 GPU and HBM supply chain manufacturing flow from NVIDIA design, TSMC wafer, HBM vendor stack, controlled handoff, CoWoS, SXM assembly, to server delivery">
+      </div>
+      <div class="callout"><strong>洁净度重点：</strong>运输途中不是持续处于晶圆厂洁净室，而是通过合规 carrier、ESD/湿度/颗粒/机械保护、密封包装、追溯和下一站受控开封来保证可制造性。具体载具、烘烤、抽检、handoff 标准属于供应链机密，公开材料不能假装知道。</div>
+    </div>
+  </section>
+
+  <section class="slide" id="investment">
+    <div class="topbar">
+      <div class="brand"><span class="dot"></span>Investment Read-through</div>
+      <div>VALUE CAPTURE / BOTTLENECKS / RESEARCH QUESTIONS</div>
+    </div>
+    <div class="grid wide">
+      <div>
+        <div class="eyebrow">Research Conclusion</div>
+        <h2>H200 利润池不只在 GPU，也在 HBM 与先进封装的瓶颈租金。</h2>
+        <p class="deck">NVIDIA 锁住平台、架构、软件和认证生态；TSMC 锁住前道与 CoWoS 先进封装；HBM 厂锁住高带宽内存供给和良率；OEM/ODM 负责交付、散热、电源、渠道和售后。投资上要问的是哪一层正在限制出货，哪一层能持续拿到稀缺性溢价。</p>
+      </div>
+      <div class="figure full-figure">
+        <img src="h200_assets/h200_value_chain.png" alt="H200 AI accelerator value chain and responsibility map from server rack to HBM stack, with investment bottlenecks">
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" id="leaders">
+    <div class="topbar">
+      <div class="brand"><span class="dot"></span>AI Rack Supply Chain Leaders</div>
+      <div>COMPANY MAP / CONFIDENCE-WEIGHTED</div>
+    </div>
+    <div class="grid wide">
+      <div>
+        <div class="eyebrow">What The Value Chain Actually Buys</div>
+        <h2>从 H200 到算力机柜，龙头不只 NVIDIA 和 TSMC。</h2>
+        <p class="deck">下面是按“公开资料可验证程度”整理的产业链龙头。A 级代表 NVIDIA/公司官网或认证体系明确出现；B 级代表多方产业报道和行业惯例支持，但具体 NVDA 份额不公开；C 级代表同类环节强者，不能直接等同于 NVIDIA 主供应商。</p>
+        <div class="legend-bar">
+          <span>A：公开合作/认证/产品资料可直接验证</span>
+          <span>B：产业链高概率核心供应商，但份额和具体项目不公开</span>
+          <span>C：相关赛道龙头，需避免强行贴 NVDA 供应商标签</span>
+        </div>
+      </div>
+      <div class="supplier-grid">
+        <div class="supplier-card">
+          <div class="confidence">A / High</div>
+          <h3>GPU 前道与先进封装</h3>
+          <p>GPU wafer 与 CoWoS 是最硬的瓶颈。美国本土扩产还把 Amkor、SPIL 纳入 NVIDIA 公开制造合作版图。</p>
+          <div class="company-list">
+            <span class="company">TSMC</span><span class="company">Amkor</span><span class="company">SPIL</span><span class="company">NVIDIA</span>
+          </div>
+        </div>
+        <div class="supplier-card">
+          <div class="confidence">A / High</div>
+          <h3>HBM 内存</h3>
+          <p>HBM3e/HBM4 决定 AI 加速器放量上限。Micron 公开表示 HBM3E 已随 H200 出货；SK hynix 是 HBM 龙头，Samsung 是关键追赶者。</p>
+          <div class="company-list">
+            <span class="company">SK hynix</span><span class="company">Micron</span><span class="company">Samsung Electronics</span>
+          </div>
+        </div>
+        <div class="supplier-card">
+          <div class="confidence medium">B / Medium</div>
+          <h3>Package substrate / ABF / 中介层生态</h3>
+          <p>H200/HGX 级芯片需要大尺寸高层数 substrate。具体项目份额不公开，但高端 ABF 供给集中度高。</p>
+          <div class="company-list">
+            <span class="company">Ibiden</span><span class="company">Shinko Electric</span><span class="company">Unimicron</span><span class="company">Nan Ya PCB</span><span class="company">Kinsus</span><span class="company">Ajinomoto</span>
+          </div>
+        </div>
+        <div class="supplier-card">
+          <div class="confidence medium">B / Medium</div>
+          <h3>SXM 模块 / 板级 EMS / 连接器</h3>
+          <p>SXM 的具体板厂和模组装配不逐项公开。可跟踪的是 NVIDIA 美国制造合作、服务器 ODM、以及 Blackwell DCI 连接器/线束生态。</p>
+          <div class="company-list">
+            <span class="company">Foxconn</span><span class="company">Wistron</span><span class="company">Quanta / QCT</span><span class="company">Wiwynn</span><span class="company">Inventec</span><span class="company">Pegatron</span><span class="company">Amphenol</span><span class="company">Molex</span><span class="company">TE Connectivity</span><span class="company">Luxshare</span><span class="company">BizLink</span>
+          </div>
+        </div>
+        <div class="supplier-card">
+          <div class="confidence">A / High</div>
+          <h3>HGX/DGX/OEM 服务器系统</h3>
+          <p>这一层是节点级集成：GPU baseboard、CPU、NIC、存储、电源、风冷/液冷、BMC、认证和售后。</p>
+          <div class="company-list">
+            <span class="company">NVIDIA DGX</span><span class="company">Dell</span><span class="company">HPE</span><span class="company">Supermicro</span><span class="company">Lenovo</span><span class="company">QCT</span><span class="company">Wiwynn</span><span class="company">ASUS</span><span class="company">GIGABYTE</span><span class="company">Inventec</span>
+          </div>
+        </div>
+        <div class="supplier-card">
+          <div class="confidence">A / High</div>
+          <h3>机柜级集成 / AI factory</h3>
+          <p>GB200/GB300 NVL72 把问题从单服务器升级到 rack-scale：compute tray、NVLink switch tray、cable backplane、power shelf、bus bar、liquid manifold。</p>
+          <div class="company-list">
+            <span class="company">NVIDIA</span><span class="company">Foxconn</span><span class="company">Wistron</span><span class="company">Dell</span><span class="company">HPE</span><span class="company">Supermicro</span><span class="company">QCT</span><span class="company">Wiwynn</span><span class="company">Pegatron</span>
+          </div>
+        </div>
+        <div class="supplier-card">
+          <div class="confidence">A / High</div>
+          <h3>电源与液冷基础设施</h3>
+          <p>机柜功耗上到百 kW 级后，价值从服务器内冷板扩展到 CDU、manifold、UPS、PDU、配电和数据中心热管理。</p>
+          <div class="company-list">
+            <span class="company">Vertiv</span><span class="company">CoolIT</span><span class="company">Delta</span><span class="company">Schneider Electric</span><span class="company">Boyd</span><span class="company">Auras</span><span class="company">AVC</span><span class="company">Motivair</span><span class="company">Danfoss</span><span class="company">nVent</span><span class="company">Rittal</span><span class="company">Stäubli</span>
+          </div>
+        </div>
+        <div class="supplier-card">
+          <div class="confidence">A / High</div>
+          <h3>网络、光模块与光子生态</h3>
+          <p>Scale-out 侧 NVIDIA 有 Quantum/Spectrum/LinkX；光模块、激光器、硅光和代工装配会随 800G/1.6T 与 CPO 放量。</p>
+          <div class="company-list">
+            <span class="company">NVIDIA Networking</span><span class="company">Coherent</span><span class="company">Lumentum</span><span class="company">Fabrinet</span><span class="company">Innolight</span><span class="company">Eoptolink</span><span class="company">SENKO</span><span class="company">Amphenol</span>
+          </div>
+        </div>
+        <div class="supplier-card">
+          <div class="confidence medium">B / Medium</div>
+          <h3>电源半导体 / VRM / 被动件</h3>
+          <p>SXM/HGX 的供电链条高度复杂，但具体 BOM 不公开。投资上跟踪高电流 VRM、MOSFET、控制器、电感、电容和电源模块。</p>
+          <div class="company-list">
+            <span class="company">Monolithic Power</span><span class="company">Infineon</span><span class="company">Renesas</span><span class="company">onsemi</span><span class="company">Vicor</span><span class="company">Delta</span><span class="company">Lite-On</span><span class="company">Murata</span><span class="company">TDK</span>
+          </div>
+        </div>
+      </div>
+      <div class="callout"><strong>读法：</strong>SXM 载板/模块这类问题不要硬说“就是某一家”。NVIDIA 没有公开逐板 BOM，可靠做法是把“确定进入 NVIDIA 生态的系统/制造伙伴”和“高端 ABF/连接器/电源/热管理赛道龙头”分层列出，再用订单、认证、产能扩张和客户披露去提高置信度。</div>
+    </div>
+  </section>
+
+  <section class="slide" id="sources">
+    <div class="topbar">
+      <div class="brand"><span class="dot"></span>Sources & Confidence</div>
+      <div>PUBLIC SOURCE MAP</div>
+    </div>
+    <div class="grid two-balanced">
+      <div>
+        <div class="eyebrow">Evidence Discipline</div>
+        <h2>公开事实和行业推断分开写。</h2>
+        <div class="thesis-lines">
+          <div class="thesis-line"><b>High</b><span>NVIDIA 公开 H200 使用 141GB HBM3e、4.8TB/s memory bandwidth；DGX H200 为 8x H200、1,128GB total GPU memory、4x NVSwitch、32 PFLOPS FP8。</span></div>
+          <div class="thesis-line"><b>High</b><span>TSMC 公开 CoWoS/3DFabric 面向 HPC，可支持不同 interposer size、HBM cubes 和 package sizes。</span></div>
+          <div class="thesis-line"><b>Medium</b><span>HBM stack/KGSD 交付、受控物流和 CoWoS 集成流程，是基于 Micron/SK hynix/Samsung HBM 公开材料与先进封装行业流程的归纳；H200 具体批次供应链细节不公开。</span></div>
+          <div class="thesis-line"><b>Medium</b><span>SXM/HGX/DGX 的制造责任边界来自 NVIDIA 平台资料、认证系统文档与服务器产业分工归纳；具体 EMS/ODM 名单不能无证据点名。</span></div>
+        </div>
+      </div>
+      <div class="figure">
+        <h3 style="margin: 8px 8px 14px;">主要公开来源</h3>
+        <div class="source-grid">
+          <div class="source"><strong>NVIDIA H200</strong><a href="https://www.nvidia.com/en-us/data-center/h200/">H200 Tensor Core GPU specs</a><br>141GB HBM3e、4.8TB/s、SXM/NVL form factor。</div>
+          <div class="source"><strong>NVIDIA DGX H200</strong><a href="https://www.nvidia.com/en-us/data-center/dgx-h200/">DGX H200 system specs</a><br>8x H200、1,128GB GPU memory、4x NVSwitch、CPU/NIC/storage/system power。</div>
+          <div class="source"><strong>NVIDIA Enterprise RA</strong><a href="https://docs.nvidia.com/enterprise-reference-architectures/white-paper.pdf">HGX H100/H200/B200 reference architecture</a><br>HGX 8-GPU systems and platform language。</div>
+          <div class="source"><strong>TSMC CoWoS / 3DFabric</strong><a href="https://www.tsmc.com/english/dedicatedFoundry/technology/platform_HPC_tech_WLSI.htm">HPC wafer-level system integration</a><br>不同 HBM cubes、interposer、package size 支持。</div>
+          <div class="source"><strong>Micron HBM3E</strong><a href="https://www.micron.com/products/memory/hbm/hbm3e">HBM3E product page</a><br>8-high / 12-high HBM3E cube 与 NVIDIA H200 shipping reference。</div>
+          <div class="source"><strong>NVIDIA US manufacturing</strong><a href="https://blogs.nvidia.com/blog/nvidia-manufacture-american-made-ai-supercomputers-us/">TSMC / Foxconn / Wistron / Amkor / SPIL</a><br>NVIDIA 公开披露美国 AI infrastructure 制造伙伴。</div>
+          <div class="source"><strong>NVIDIA OCP GB200 NVL72</strong><a href="https://developer.nvidia.com/blog/?p=90182">DCI and system partner ecosystem</a><br>列出 Vertiv、Amphenol、Auras、AVC、Boyd、CoolIT、Delta、Foxconn、QCT、Supermicro、Wiwynn 等生态伙伴。</div>
+          <div class="source"><strong>Vertiv x NVIDIA</strong><a href="https://investors.vertiv.com/financial-news/news-details/2024/Vertiv-Codevelops-with-NVIDIA-Complete-Power-and-Cooling-Blueprint-for-NVIDIA-GB200-NVL72-Platform/default.aspx">GB200 NVL72 power/cooling blueprint</a><br>Vertiv 与 NVIDIA 共建 7MW GB200 NVL72 参考架构。</div>
+          <div class="source"><strong>NVIDIA LinkX / Silicon Photonics</strong><a href="https://www.nvidia.com/en-us/networking/products/interconnect/">LinkX cables and transceivers</a><br>AI/HPC 网络线缆、AOC、光模块；硅光页面披露 Coherent、Fabrinet、Lumentum 等生态。</div>
+          <div class="source"><strong>HBM 技术公开材料</strong>Micron / SK hynix / Samsung HBM 文档<br>TSV、stacking、KGSD、thermal material、SiP/interposer 逻辑。</div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>
